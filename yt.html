@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin">
+<!-- Glass 6.55: one YouTube scene for Glass Escapes, served by the TV itself (http://127.0.0.1:8080/escape-yt.html) so YouTube sees a proper page address.
+     Talks to Glass with postMessage: {gyt: 1, ev: 'ready'|'playing'|'buffering'|'error', dur, live, code}; listens for {cmd: 'mute'|'unmute'|'volume', v}. -->
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:absolute;inset:0;width:100%;height:100%}iframe{border:0;pointer-events:none}</style>
+</head><body><div id="p"></div>
+<script>
+var q = new URLSearchParams(location.search), vid = q.get('v') || '', muted = q.get('m') === '1', once = q.get('once') === '1', P = null, looped = 0;   // 7.32: once=1 (Ad Break): no loop, say 'ended'
+function tell(o) { o.gyt = 1; o.v = vid; try { parent.postMessage(o, '*'); } catch (e) { } }
+function onYouTubeIframeAPIReady() {
+  P = new YT.Player('p', { width: '100%', height: '100%', videoId: vid, host: 'https://www.youtube.com',
+    playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, rel: 0, playsinline: 1, cc_load_policy: 0, modestbranding: 1, origin: location.origin, widget_referrer: location.href },
+    events: {
+      onReady: function (e) {
+        try { if (muted) e.target.mute(); else { e.target.unMute(); e.target.setVolume(100); } } catch (x) { }
+        try { e.target.setPlaybackQuality('hd1080'); } catch (x) { }
+        e.target.playVideo(); tell({ ev: 'ready' });
+        if (!muted) setTimeout(function () { try { var st = P.getPlayerState(); if (st === -1 || st === 5) { P.mute(); P.playVideo(); tell({ ev: 'mutedstart', st: st }); } } catch (x) { } }, 4000);   // 7.33: sound blocked? start quietly
+      },
+      onStateChange: function (e) {
+        if (e.data === 1) { var d = 0, live = false; try { d = P.getDuration(); var vd = P.getVideoData ? P.getVideoData() : null; live = !!(vd && vd.isLive); } catch (x) { } tell({ ev: 'playing', dur: d, live: live, t: (P.getVideoData && P.getVideoData().title) || '', a: (P.getVideoData && P.getVideoData().author) || '' }); }
+        else if (e.data === 3) tell({ ev: 'buffering' });
+        else if (e.data === 0 && once) tell({ ev: 'ended' });
+        else if (e.data === 2) tell({ ev: 'paused' });
+        else if (e.data === 0) { looped++; try { P.seekTo(0, true); P.playVideo(); } catch (x) { } tell({ ev: 'looped', n: looped }); }   // a gentle loop back to the start
+      },
+      onError: function (e) { tell({ ev: 'error', code: e.data }); }
+    } });
+}
+window.addEventListener('message', function (m) {
+  var d = m.data || {}; if (!P || !d.cmd) return;
+  try { if (d.cmd === 'mute') P.mute(); else if (d.cmd === 'unmute') { P.unMute(); P.setVolume(100); } else if (d.cmd === 'volume') { P.setVolume(Math.max(0, Math.min(100, +d.v || 0))); if (+d.v > 0) P.unMute(); } else if (d.cmd === 'stop') P.stopVideo(); else if (d.cmd === 'play') P.playVideo(); else if (d.cmd === 'pause') P.pauseVideo(); else if (d.cmd === 'seek') P.seekTo(Math.max(0, +d.v || 0), true); else if (d.cmd === 'time') tell({ ev: 'time', t: P.getCurrentTime(), dur: P.getDuration() }); } catch (e) { }
+});
+tell({ ev: 'page' });
+setTimeout(function () { if (!window.YT) tell({ ev: 'noapi' }); }, 10000);
+setTimeout(function () { if (!P || !P.getPlayerState || P.getPlayerState() !== 1) tell({ ev: 'slow' }); }, 25000);
+</script><script src="https://www.youtube.com/iframe_api"></script></body></html>
