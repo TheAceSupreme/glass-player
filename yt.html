@@ -12,27 +12,31 @@ function onYouTubeIframeAPIReady() {
     playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, rel: 0, playsinline: 1, cc_load_policy: 0, modestbranding: 1, origin: location.origin, widget_referrer: location.href },
     events: {
       onReady: function (e) {
-        try { if (muted) e.target.mute(); else { e.target.unMute(); e.target.setVolume(100); } } catch (x) { }
+        try { if (muted || (pre && !go)) e.target.mute(); else { e.target.unMute(); e.target.setVolume(100); } } catch (x) { }
         e.target.playVideo(); tell({ ev: 'ready' });
-        if (!muted) setTimeout(function () { try { var st = P.getPlayerState(); if (st === -1 || st === 5) { P.mute(); P.playVideo(); tell({ ev: 'mutedstart', st: st }); } } catch (x) { } }, 4000);   // 7.33: sound blocked? start quietly
+        if (!muted && !pre) setTimeout(function () { try { var st = P.getPlayerState(); if (st === -1 || st === 5) { P.mute(); P.playVideo(); tell({ ev: 'mutedstart', st: st }); } } catch (x) { } }, 4000);   // 7.33: sound blocked? start quietly
       },
       onStateChange: function (e) {
+        if (e.data === 1 && pre && !go) { if (!warm) { warm = 1; try { P.pauseVideo(); P.seekTo(0, true); } catch (x) { } tell({ ev: 'preloaded' }); } return; }
         if (e.data === 1) { if (told) return; told = 1; var d = 0, live = false; try { d = P.getDuration(); var vd = P.getVideoData ? P.getVideoData() : null; live = !!(vd && vd.isLive); } catch (x) { } tell({ ev: 'playing', dur: d, live: live, t: (P.getVideoData && P.getVideoData().title) || '', a: (P.getVideoData && P.getVideoData().author) || '' }); }
-        else if (e.data === 3) { if (!told) tell({ ev: 'buffering' }); }
+        else if (e.data === 3) { if (!told && (!pre || go)) tell({ ev: 'buffering' }); }
         else if (e.data === 0 && once) tell({ ev: 'ended' });
-        else if (e.data === 2) { told = 0; tell({ ev: 'paused' }); }
+        else if (e.data === 2) { if (pre && !go) return; told = 0; tell({ ev: 'paused' }); }
         else if (e.data === 0) { looped++; try { P.seekTo(0, true); P.playVideo(); } catch (x) { } tell({ ev: 'looped', n: looped }); }   // a gentle loop back to the start
       },
       onError: function (e) { tell({ ev: 'error', code: e.data }); }
     } });
 }
 window.addEventListener('message', function (m) {
-  var d = m.data || {}; if (!P || !d.cmd) return;
+  var d = m.data || {}; if (!d.cmd) return;
+  if (d.cmd === 'go') { go = 1; goAt = Date.now(); if (P && P.playVideo) { try { P.seekTo(0, true); if (!muted) { P.unMute(); P.setVolume(100); } P.playVideo(); } catch (x) { } } return; }   // 7.36: a preloaded ad starts now
+  if (!P) return;
   try { if (d.cmd === 'mute') P.mute(); else if (d.cmd === 'unmute') { P.unMute(); P.setVolume(100); } else if (d.cmd === 'volume') { P.setVolume(Math.max(0, Math.min(100, +d.v || 0))); if (+d.v > 0) P.unMute(); } else if (d.cmd === 'stop') P.stopVideo(); else if (d.cmd === 'play') P.playVideo(); else if (d.cmd === 'pause') P.pauseVideo(); else if (d.cmd === 'seek') P.seekTo(Math.max(0, +d.v || 0), true); else if (d.cmd === 'time') tell({ ev: 'time', t: P.getCurrentTime(), dur: P.getDuration() }); } catch (e) { }
 });
 var told = 0;   // 7.36: some TVs report 'playing' late (sound starts first), so also watch the clock
-setInterval(function () { try { if (!told && P && P.getCurrentTime && P.getCurrentTime() > 0.25 && P.getPlayerState() !== 2) { told = 1; tell({ ev: 'playing', dur: P.getDuration(), live: false, t: (P.getVideoData && P.getVideoData().title) || '', a: '' }); } } catch (x) { } }, 300);
+setInterval(function () { try { if (!told && (!pre || go) && P && P.getCurrentTime && P.getCurrentTime() > 0.25 && P.getPlayerState() !== 2) { told = 1; tell({ ev: 'playing', dur: P.getDuration(), live: false, t: (P.getVideoData && P.getVideoData().title) || '', a: '' }); } } catch (x) { } }, 300);
 tell({ ev: 'page' });
 setTimeout(function () { if (!window.YT) tell({ ev: 'noapi' }); }, 10000);
-setTimeout(function () { if (!P || !P.getPlayerState || P.getPlayerState() !== 1) tell({ ev: 'slow' }); }, 25000);
+var pre = /[?&]pre=1/.test(location.search), go = 0, goAt = 0, warm = 0;   // 7.36: pre=1 loads quietly and waits for 'go'
+setTimeout(function slowCheck() { if (pre && !go) { setTimeout(slowCheck, 5000); return; } if (pre && Date.now() - goAt < 25000) { setTimeout(slowCheck, 25000 - (Date.now() - goAt)); return; } if (!P || !P.getPlayerState || P.getPlayerState() !== 1) tell({ ev: 'slow' }); }, 25000);
 </script><script src="https://www.youtube.com/iframe_api"></script></body></html>
