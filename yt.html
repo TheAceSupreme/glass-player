@@ -34,6 +34,7 @@ window.addEventListener('message', function (m) {
   try { if (d.cmd === 'mute') P.mute(); else if (d.cmd === 'unmute') { P.unMute(); P.setVolume(100); } else if (d.cmd === 'volume') { P.setVolume(Math.max(0, Math.min(100, +d.v || 0))); if (+d.v > 0) P.unMute(); } else if (d.cmd === 'stop') P.stopVideo(); else if (d.cmd === 'play') P.playVideo(); else if (d.cmd === 'pause') P.pauseVideo(); else if (d.cmd === 'seek') P.seekTo(Math.max(0, +d.v || 0), true); else if (d.cmd === 'time') tell({ ev: 'time', t: P.getCurrentTime(), dur: P.getDuration() }); } catch (e) { }
 });
 var told = 0;   // 7.36: some TVs report 'playing' late (sound starts first), so also watch the clock
+setInterval(function () { try { if (!told && (!pre || go) && P && P.getPlayerState) tell({ ev: 'dbg', s: P.getPlayerState(), t: Math.round((P.getCurrentTime() || 0) * 10) / 10, f: Math.round((P.getVideoLoadedFraction ? P.getVideoLoadedFraction() : 0) * 100), q: P.getPlaybackQuality ? P.getPlaybackQuality() : '' }); } catch (x) { } }, 1000);   // 7.37: progress while waiting
 setInterval(function () { try { if (!told && (!pre || go) && P && P.getCurrentTime && P.getCurrentTime() > 0.25 && P.getPlayerState() !== 2) { told = 1; tell({ ev: 'playing', dur: P.getDuration(), live: false, t: (P.getVideoData && P.getVideoData().title) || '', a: '' }); } } catch (x) { } }, 300);
 tell({ ev: 'page' });
 setTimeout(function () { if (!window.YT) tell({ ev: 'noapi' }); }, 10000);
