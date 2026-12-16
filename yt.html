@@ -13,15 +13,14 @@ function onYouTubeIframeAPIReady() {
     events: {
       onReady: function (e) {
         try { if (muted) e.target.mute(); else { e.target.unMute(); e.target.setVolume(100); } } catch (x) { }
-        try { e.target.setPlaybackQuality('hd1080'); } catch (x) { }
         e.target.playVideo(); tell({ ev: 'ready' });
         if (!muted) setTimeout(function () { try { var st = P.getPlayerState(); if (st === -1 || st === 5) { P.mute(); P.playVideo(); tell({ ev: 'mutedstart', st: st }); } } catch (x) { } }, 4000);   // 7.33: sound blocked? start quietly
       },
       onStateChange: function (e) {
-        if (e.data === 1) { var d = 0, live = false; try { d = P.getDuration(); var vd = P.getVideoData ? P.getVideoData() : null; live = !!(vd && vd.isLive); } catch (x) { } tell({ ev: 'playing', dur: d, live: live, t: (P.getVideoData && P.getVideoData().title) || '', a: (P.getVideoData && P.getVideoData().author) || '' }); }
-        else if (e.data === 3) tell({ ev: 'buffering' });
+        if (e.data === 1) { if (told) return; told = 1; var d = 0, live = false; try { d = P.getDuration(); var vd = P.getVideoData ? P.getVideoData() : null; live = !!(vd && vd.isLive); } catch (x) { } tell({ ev: 'playing', dur: d, live: live, t: (P.getVideoData && P.getVideoData().title) || '', a: (P.getVideoData && P.getVideoData().author) || '' }); }
+        else if (e.data === 3) { if (!told) tell({ ev: 'buffering' }); }
         else if (e.data === 0 && once) tell({ ev: 'ended' });
-        else if (e.data === 2) tell({ ev: 'paused' });
+        else if (e.data === 2) { told = 0; tell({ ev: 'paused' }); }
         else if (e.data === 0) { looped++; try { P.seekTo(0, true); P.playVideo(); } catch (x) { } tell({ ev: 'looped', n: looped }); }   // a gentle loop back to the start
       },
       onError: function (e) { tell({ ev: 'error', code: e.data }); }
@@ -31,6 +30,8 @@ window.addEventListener('message', function (m) {
   var d = m.data || {}; if (!P || !d.cmd) return;
   try { if (d.cmd === 'mute') P.mute(); else if (d.cmd === 'unmute') { P.unMute(); P.setVolume(100); } else if (d.cmd === 'volume') { P.setVolume(Math.max(0, Math.min(100, +d.v || 0))); if (+d.v > 0) P.unMute(); } else if (d.cmd === 'stop') P.stopVideo(); else if (d.cmd === 'play') P.playVideo(); else if (d.cmd === 'pause') P.pauseVideo(); else if (d.cmd === 'seek') P.seekTo(Math.max(0, +d.v || 0), true); else if (d.cmd === 'time') tell({ ev: 'time', t: P.getCurrentTime(), dur: P.getDuration() }); } catch (e) { }
 });
+var told = 0;   // 7.36: some TVs report 'playing' late (sound starts first), so also watch the clock
+setInterval(function () { try { if (!told && P && P.getCurrentTime && P.getCurrentTime() > 0.25 && P.getPlayerState() !== 2) { told = 1; tell({ ev: 'playing', dur: P.getDuration(), live: false, t: (P.getVideoData && P.getVideoData().title) || '', a: '' }); } } catch (x) { } }, 300);
 tell({ ev: 'page' });
 setTimeout(function () { if (!window.YT) tell({ ev: 'noapi' }); }, 10000);
 setTimeout(function () { if (!P || !P.getPlayerState || P.getPlayerState() !== 1) tell({ ev: 'slow' }); }, 25000);
